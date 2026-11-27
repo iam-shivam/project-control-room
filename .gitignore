@@ -8,3 +8,7 @@ private/
 node_modules/
 .DS_Store
 Thumbs.db
+.aws-sam/
+__pycache__/
+*.py[cod]
+samconfig.toml

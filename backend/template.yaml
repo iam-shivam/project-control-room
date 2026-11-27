@@ -1,0 +1,209 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: Authenticated project storage for Project Control Room.
+
+Parameters:
+  SiteUrl:
+    Type: String
+    Default: https://iam-shivam.github.io/project-control-room/
+    Description: Exact production callback and sign-out URL, including the trailing slash.
+    AllowedPattern: '^https?://\S+/$'
+  SiteOrigin:
+    Type: String
+    Default: https://iam-shivam.github.io
+    Description: Production browser origin for CORS, without a trailing slash or path.
+    AllowedPattern: '^https?://[^/]+$'
+  CognitoDomainPrefix:
+    Type: String
+    Description: Globally unique lowercase prefix for the Cognito hosted UI domain.
+    MinLength: 1
+    MaxLength: 63
+    AllowedPattern: '^(?!.*(?:aws|amazon|cognito))[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$'
+    ConstraintDescription: Use 1-63 lowercase letters, numbers, or interior hyphens; reserved AWS terms are not allowed.
+
+Resources:
+  ProjectsTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: ownerId
+          AttributeType: S
+        - AttributeName: projectId
+          AttributeType: S
+      KeySchema:
+        - AttributeName: ownerId
+          KeyType: HASH
+        - AttributeName: projectId
+          KeyType: RANGE
+      SSESpecification:
+        SSEEnabled: true
+
+  ProjectUserPool:
+    Type: AWS::Cognito::UserPool
+    Properties:
+      UserPoolName: project-control-room-users
+      UserPoolTier: LITE
+      UsernameAttributes:
+        - email
+      UsernameConfiguration:
+        CaseSensitive: false
+      AutoVerifiedAttributes:
+        - email
+      AdminCreateUserConfig:
+        AllowAdminCreateUserOnly: true
+      AccountRecoverySetting:
+        RecoveryMechanisms:
+          - Name: verified_email
+            Priority: 1
+      Policies:
+        PasswordPolicy:
+          MinimumLength: 12
+          RequireLowercase: true
+          RequireNumbers: true
+          RequireSymbols: true
+          RequireUppercase: true
+          TemporaryPasswordValidityDays: 7
+      Schema:
+        - Name: email
+          AttributeDataType: String
+          Mutable: true
+          Required: true
+
+  ProjectUserPoolResourceServer:
+    Type: AWS::Cognito::UserPoolResourceServer
+    Properties:
+      Identifier: projects
+      Name: Project Control Room API
+      UserPoolId: !Ref ProjectUserPool
+      Scopes:
+        - ScopeName: access
+          ScopeDescription: Read and create projects
+
+  ProjectUserPoolClient:
+    Type: AWS::Cognito::UserPoolClient
+    DependsOn: ProjectUserPoolResourceServer
+    Properties:
+      UserPoolId: !Ref ProjectUserPool
+      ClientName: project-control-room-web
+      GenerateSecret: false
+      AllowedOAuthFlowsUserPoolClient: true
+      AllowedOAuthFlows:
+        - code
+      AllowedOAuthScopes:
+        - openid
+        - email
+        - projects/access
+      CallbackURLs:
+        - !Ref SiteUrl
+        - http://localhost:8000/
+      LogoutURLs:
+        - !Ref SiteUrl
+        - http://localhost:8000/
+      SupportedIdentityProviders:
+        - COGNITO
+      AccessTokenValidity: 1
+      IdTokenValidity: 1
+      RefreshTokenValidity: 30
+      TokenValidityUnits:
+        AccessToken: hours
+        IdToken: hours
+        RefreshToken: days
+      EnableTokenRevocation: true
+      PreventUserExistenceErrors: ENABLED
+
+  ProjectUserPoolDomain:
+    Type: AWS::Cognito::UserPoolDomain
+    Properties:
+      Domain: !Ref CognitoDomainPrefix
+      UserPoolId: !Ref ProjectUserPool
+      ManagedLoginVersion: 1
+
+  ProjectHttpApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      StageName: '$default'
+      CorsConfiguration:
+        AllowOrigins:
+          - !Ref SiteOrigin
+          - http://localhost:8000
+        AllowHeaders:
+          - Authorization
+          - Content-Type
+        AllowMethods:
+          - GET
+          - POST
+          - OPTIONS
+        MaxAge: 600
+      Auth:
+        DefaultAuthorizer: CognitoJwtAuthorizer
+        Authorizers:
+          CognitoJwtAuthorizer:
+            IdentitySource: $request.header.Authorization
+            JwtConfiguration:
+              issuer: !Sub https://cognito-idp.${AWS::Region}.${AWS::URLSuffix}/${ProjectUserPool}
+              audience:
+                - !Ref ProjectUserPoolClient
+
+  ProjectsFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: src/projects/
+      Handler: handler.lambda_handler
+      Runtime: python3.13
+      Architectures:
+        - arm64
+      MemorySize: 256
+      Timeout: 10
+      Environment:
+        Variables:
+          PROJECTS_TABLE_NAME: !Ref ProjectsTable
+      Policies:
+        - Version: '2012-10-17'
+          Statement:
+            - Sid: ProjectItemAccess
+              Effect: Allow
+              Action:
+                - dynamodb:GetItem
+                - dynamodb:PutItem
+                - dynamodb:Query
+              Resource: !GetAtt ProjectsTable.Arn
+      Events:
+        GetProjects:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ProjectHttpApi
+            Path: /projects
+            Method: GET
+            PayloadFormatVersion: '2.0'
+            Auth:
+              Authorizer: CognitoJwtAuthorizer
+              AuthorizationScopes:
+                - projects/access
+        CreateProject:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ProjectHttpApi
+            Path: /projects
+            Method: POST
+            PayloadFormatVersion: '2.0'
+            Auth:
+              Authorizer: CognitoJwtAuthorizer
+              AuthorizationScopes:
+                - projects/access
+
+Outputs:
+  ApiUrl:
+    Description: HTTPS origin of the HTTP API. Append /projects for this milestone.
+    Value: !Sub https://${ProjectHttpApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}
+  CognitoDomain:
+    Description: HTTPS origin of the Cognito classic hosted UI.
+    Value: !Sub https://${CognitoDomainPrefix}.auth.${AWS::Region}.amazoncognito.com
+  ClientId:
+    Description: Public Cognito app client ID (no client secret is generated).
+    Value: !Ref ProjectUserPoolClient
+  UserPoolId:
+    Description: Cognito user pool ID for admin-created users.
+    Value: !Ref ProjectUserPool

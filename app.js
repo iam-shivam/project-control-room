@@ -56,6 +56,7 @@
   const getDB=()=>{ if(!('indexedDB' in window)) return Promise.reject(new Error('File storage is unavailable in this browser. Use a local web server or GitHub Pages.')); if(!dbPromise)dbPromise=new Promise((resolve,reject)=>{const r=indexedDB.open(DB_NAME,1);r.onupgradeneeded=()=>{const db=r.result;if(!db.objectStoreNames.contains('files'))db.createObjectStore('files',{keyPath:'id'});};r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error||new Error('IndexedDB unavailable'));});return dbPromise; };
   const dbOp = async (op, data) => new Promise(async(resolve,reject)=>{try{const db=await getDB();const tx=db.transaction('files',op==='get'?'readonly':'readwrite');const req=op==='put'?tx.objectStore('files').put(data):op==='get'?tx.objectStore('files').get(data):op==='delete'?tx.objectStore('files').delete(data):tx.objectStore('files').clear();req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error); }catch(e){reject(e);}});
   const app=document.getElementById('app');
+  const cloudProjects = window.cloudProjects.create(window.PROJECT_CONTROL_ROOM_CLOUD);
   const esc=(v)=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const getProject=id=>state.projects.find(p=>p.id===id);
   const pct=p=>p.tasks.length?Math.round(p.tasks.filter(t=>t.done).length/p.tasks.length*100):0;
@@ -66,7 +67,7 @@
   const safeUrl=u=>{try{const x=new URL(u,location.href);return ['https:','http:'].includes(x.protocol)|| (x.origin===location.origin && ['file:','http:','https:'].includes(x.protocol))?u:'';}catch(e){return '';}};
   function toast(msg){let el=document.getElementById('toast');el.textContent=msg;el.style.display='block';clearTimeout(toast.timer);toast.timer=setTimeout(()=>{el.style.display='none';},4100);}
   const navTo=hash=>{location.hash=hash;};
-  function setNav(id,label){document.querySelectorAll('.sidenav a').forEach(a=>a.classList.toggle('active',a.id===id));document.getElementById('breadcrumb-current').textContent=label;document.getElementById('nav-project-count').textContent=state.projects.length;}
+  function setNav(id,label){document.querySelectorAll('.sidenav a').forEach(a=>a.classList.toggle('active',a.id===id));document.getElementById('breadcrumb-current').textContent=label;document.getElementById('nav-project-count').textContent=state.projects.length;document.querySelector('.top-actions').hidden=id==='nav-cloud';}
   function card(p){const total=p.tasks.length,done=countDone(p);return `<a href="#/project/${encodeURIComponent(p.id)}" class="project-card"><div class="card-top"><div class="project-symbol">${typeIcon(p.kind)}</div><span class="status ${statusClass(p.status)}">${esc(p.status)}</span></div><h3>${esc(p.title)}</h3><p>${esc(p.description)}</p><div class="card-bottom"><span>${done} / ${total} tasks</span><span>${pct(p)}% complete ↗</span></div><div class="meter"><span style="width:${pct(p)}%"></span></div></a>`;}
   const stat=(label,value,subtitle,cls='')=>`<div class="stat"><small>${esc(label)}</small><b class="${cls}">${esc(value)}</b><p>${esc(subtitle)}</p></div>`;
   function layout(inner){app.innerHTML=`<div class="content">${inner}</div>`;}
@@ -90,8 +91,42 @@
   const linkHtml=(l,pid,withDelete=false)=>{let u=safeUrl(l.url);return `<div class="link-row"><span style="color:var(--yellow)">↗</span><a href="${esc(u||'#')}" target="_blank" rel="noopener noreferrer">${esc(l.name)}</a>${withDelete?`<button class="icon-button" data-action="delete-link" data-pid="${esc(pid)}" data-id="${esc(l.id)}" title="Remove link" aria-label="Remove link">×</button>`:''}</div>`;};
   const fileHtml=(f,pid)=>`<div class="file-row"><span class="file-icon">${f.type.startsWith('image/')?'▣':f.type==='application/pdf'?'▤':'▧'}</span><div class="file-row-main"><strong title="${esc(f.name)}">${esc(f.name)}</strong><small>${fmtSize(f.size)} · ${new Date(f.addedAt).toLocaleDateString()}</small></div><div class="row-actions"><button class="btn btn-sm btn-secondary" data-action="view-file" data-pid="${esc(pid)}" data-id="${esc(f.id)}">Open</button><button class="btn btn-sm btn-ghost" data-action="delete-file" data-pid="${esc(pid)}" data-id="${esc(f.id)}" aria-label="Remove ${esc(f.name)}">×</button></div></div>`;
   function library(){setNav('nav-library','File library');let files=state.projects.flatMap(p=>p.files.map(f=>({...f,projectTitle:p.title,pid:p.id})));layout(`<div class="section-head" style="margin-top:0"><div><span class="section-label">ALL YOUR DOCUMENTS</span><h2>File library</h2><p>Files remain on this device unless you export them. Open a project to upload more.</p></div><a href="#/projects" class="btn btn-primary">Open projects ↗</a></div><div class="stats">${stat('Stored files',files.length,'Across every project','blue')}${stat('Total size',fmtSize(files.reduce((s,f)=>s+f.size,0)),'Stored in IndexedDB','orange')}${stat('Projects with files',state.projects.filter(p=>p.files.length).length,'Project document libraries','mint')}${stat('Full backups','JSON','Export for safekeeping')}</div><div class="panel" style="margin-top:20px"><h3 style="margin-top:0">All attachments</h3>${files.length?files.map(f=>`<div style="margin-bottom:9px"><div class="smallcopy">${esc(f.projectTitle)}</div>${fileHtml(f,f.pid)}</div>`).join(''):'<div class="empty"><b>No files uploaded</b>Open any project, switch to the Files tab and upload your documents.</div>'}</div>`);}
-  function settings(){setNav('nav-settings','Backup & settings');layout(`<div class="section-head" style="margin-top:0"><div><span class="section-label">YOUR DATA, YOUR CONTROL</span><h2>Backup & settings</h2><p>All content stays on this browser until you choose to export or publish it.</p></div></div><div class="settings-grid"><div class="panel"><span class="eyebrow">BACKUP</span><h3>Export all projects and files</h3><p>Create a single JSON backup containing project details, progress, notes, saved links and file attachments. Large attachments can make the download bigger.</p><button class="btn btn-primary" data-action="export">↧ Export full backup</button><div class="separator"></div><h3>Restore a saved backup</h3><p>Import a previously exported JSON file. This replaces this browser's current project list, so export the current data first.</p><button class="btn btn-secondary" data-action="import">↑ Restore backup</button></div><div class="panel"><span class="eyebrow">HOSTING & PRIVACY</span><h3>GitHub Pages-ready</h3><p>The source code can be published as a static website. No AWS login, GitHub token, API key or server is required.</p><div class="feature-list"><div class="feature"><b>Uploads:</b> saved to local IndexedDB, not to GitHub.</div><div class="feature"><b>Progress & notes:</b> saved to browser localStorage.</div><div class="feature"><b>Syncing:</b> manual Export / Restore between devices.</div><div class="feature"><b>Public site:</b> anyone can view published source, but not your local browser files.</div></div></div></div><div class="notice info"><span>ⓘ</span><div><b>What this website does not do</b><p>It does not connect to AWS APIs, check your bills, authenticate users, monitor changes, or sync files to the cloud. For team accounts and automatic file synchronization, you would need a separate backend, authentication and database/storage service.</p></div></div><div class="panel"><h3>Need a clean workspace?</h3><p>Delete all locally stored projects, tasks and attachments from this browser. Export your data first; this operation cannot be undone.</p><button class="btn btn-danger" data-action="reset-all">Reset all local data</button></div>`);}
-  function render(){const raw=(location.hash||'#/').slice(1);const [path,qs]=raw.split('?');const parts=path.split('/').filter(Boolean);if(!parts.length)overview();else if(parts[0]==='projects')projects();else if(parts[0]==='project')projectView(decodeURIComponent(parts[1]||''),new URLSearchParams(qs||'').get('tab')||'overview');else if(parts[0]==='library')library();else if(parts[0]==='settings')settings();else overview();}
+  function settings() {
+    setNav('nav-settings', 'Backup & settings');
+    layout(`<div class="section-head" style="margin-top:0"><div>
+      <h2>Backup & settings</h2><p>Manage projects stored in this browser.</p>
+    </div></div>
+    <div class="settings-grid">
+      <div class="panel">
+        <h3>Export local projects and files</h3>
+        <p>Create a JSON backup of local project details, progress, notes, saved links and attachments.</p>
+        <button class="btn btn-primary" data-action="export">↧ Export full backup</button>
+        <div class="separator"></div>
+        <h3>Restore a saved backup</h3>
+        <p>Import a JSON backup to replace the local project list. Export your current data first.</p>
+        <button class="btn btn-secondary" data-action="import">↑ Restore backup</button>
+      </div>
+      <div class="panel">
+        <h3>Where your data is saved</h3>
+        <div class="feature-list">
+          <div class="feature"><b>Local projects:</b> attachments are stored in IndexedDB. Progress and notes are stored in localStorage.</div>
+          <div class="feature"><b>Local backups:</b> export and restore a JSON file to move your local workspace between devices.</div>
+          <div class="feature"><b>Cloud projects:</b> when configured, names and descriptions created in <a class="app-link" href="#/cloud">Cloud projects</a> are saved to your account.</div>
+        </div>
+      </div>
+      <div class="panel">
+        <h3>Reset local workspace</h3>
+        <p>Delete all locally stored projects, tasks and attachments from this browser. Export a backup first if you want to recover them later.</p>
+        <button class="btn btn-danger" data-action="reset-all">Reset all local data</button>
+      </div>
+    </div>`);
+  }
+  function render(){const raw=(location.hash||'#/').slice(1);const [path,qs]=raw.split('?');const parts=path.split('/').filter(Boolean);if(!parts.length)overview();else if(parts[0]==='projects')projects();else if(parts[0]==='project')projectView(decodeURIComponent(parts[1]||''),new URLSearchParams(qs||'').get('tab')||'overview');else if(parts[0]==='library')library();else if(parts[0]==='cloud')showCloudProjects();else if(parts[0]==='settings')settings();else overview();}
+  function showCloudProjects() {
+    setNav('nav-cloud', 'Cloud projects');
+    layout('<div id="cloud-projects"></div>');
+    cloudProjects.render(document.getElementById('cloud-projects'));
+  }
   const dialog=document.getElementById('form-dialog'), form=document.getElementById('dialog-form');let submitFunction;
   const field=(label,name,placeholder='',value='',type='text',required=true)=>`<div class="formfield"><label class="label" for="field-${name}">${esc(label)}</label><input class="field" id="field-${name}" name="${esc(name)}" type="${type}" value="${esc(value)}" placeholder="${esc(placeholder)}" ${required?'required':''}></div>`;
   function openForm(mode,pid){const p=getProject(pid),fields=document.getElementById('dialog-fields'),title=document.getElementById('dialog-title'),submit=document.getElementById('dialog-submit'),kicker=document.getElementById('dialog-kicker');
@@ -117,5 +152,11 @@
   document.addEventListener('click',async e=>{const btn=e.target.closest('[data-action]');if(!btn)return;const action=btn.dataset.action, pid=btn.dataset.pid, id=btn.dataset.id;if(action==='new-project')openForm('new-project');if(action==='add-task')openForm('add-task',pid);if(action==='add-link')openForm('add-link',pid);if(action==='edit-project')openForm('edit-project',pid);if(action==='tab')navTo(`#/project/${encodeURIComponent(pid)}?tab=${btn.dataset.tab}`);if(action==='upload-files'){currentUploadProject=pid;picker.click();}if(action==='view-file')await openFile(pid,id);if(action==='export')await exportBackup();if(action==='import')importPicker.click();if(action==='delete-file'){if(!confirm('Remove this file from local browser storage?'))return;const p=getProject(pid);if(!p)return;try{await dbOp('delete',id);}catch(e){}p.files=p.files.filter(f=>f.id!==id);persist();render();toast('File removed.');}if(action==='delete-task'){e.preventDefault();const p=getProject(pid);if(!p||!confirm('Delete this task?'))return;p.tasks=p.tasks.filter(t=>t.id!==id);persist();render();toast('Task deleted.');}if(action==='delete-link'){const p=getProject(pid);if(!p)return;p.links=p.links.filter(l=>l.id!==id);persist();render();toast('Link removed.');}if(action==='reset-all'){if(!confirm('DELETE all projects, files, notes, and progress stored in this browser? This cannot be undone.'))return;if(!confirm('Last confirmation: reset all local project data?'))return;try{await dbOp('clear');}catch(e){}state=seed();persist();navTo('#/');render();toast('Local workspace reset.');}});
   document.addEventListener('change',e=>{const el=e.target.closest('[data-task-toggle]');if(!el)return;const p=getProject(el.dataset.pid),t=p?.tasks.find(t=>t.id===el.dataset.taskToggle);if(t){t.done=el.checked;persist();const loc=new URLSearchParams((location.hash.split('?')[1]||''));projectView(p.id,loc.get('tab')||'overview');}});
   window.addEventListener('hashchange',()=>{render();document.getElementById('sidebar').classList.remove('open');window.scrollTo(0,0);});
-  render();
+  window.addEventListener('pageshow', event => {
+    if (event.persisted && location.hash === '#/cloud') render();
+  });
+  cloudProjects.finishSignIn().then(handled => {
+    if (handled) history.replaceState(history.state, '', '#/cloud');
+    render();
+  });
 })();

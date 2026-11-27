@@ -4,3 +4,23 @@
 @media(max-width:900px){.shell{grid-template-columns:1fr}.sidebar{height:auto;position:static;padding:12px 15px;gap:0}.brand{padding:4px 2px 0}.sidenav,.side-label,.side-panel,.side-footer{display:none}.sidebar.open .sidenav,.sidebar.open .side-label,.sidebar.open .side-panel{display:grid;margin-top:10px}.sidebar.open .side-panel{display:block}.topbar{height:65px}.mobile-menu{display:block}.content{padding-top:20px}.cols-2,.settings-grid{grid-template-columns:1fr}}
 @media(max-width:620px){.grid,.stats,.quick-grid{grid-template-columns:1fr}.hero{padding:24px;min-height:auto;gap:18px}.hero h1{font-size:35px}.stat b{font-size:25px}.section-head{align-items:start;flex-direction:column}.project-header{padding:21px}.project-header-inner{flex-direction:column}.header-buttons{justify-content:start}.topbar .top-actions #header-import{display:none}.topbar{padding:0 16px}.content{padding:18px 15px 35px}.footer{padding:18px 15px}.dialog{padding:18px}.file-row{flex-wrap:wrap}.row-actions{margin-left:auto}}
 @media print{.sidebar,.topbar,.btn,.footer,.tabs,.icon-button,#toast{display:none!important}.shell{display:block}.content{padding:0}.panel,.project-card,.stat{break-inside:avoid;background:#fff!important;color:#111!important}.workspace{max-width:none}body{background:#fff;color:#111}}
+
+.top-actions[hidden], #cloud-projects [hidden] {
+  display: none;
+}
+.cloud-heading {
+  margin-top: 0;
+}
+.cloud-project {
+  border-top: 1px solid var(--line, #2d485e);
+  padding: 12px 0;
+  overflow-wrap: anywhere;
+}
+.cloud-project h4 {
+  margin: 0;
+  font-size: 15px;
+}
+.cloud-project p {
+  margin: 6px 0 0;
+  white-space: pre-wrap;
+}
